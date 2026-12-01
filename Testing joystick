@@ -1,0 +1,25 @@
+const int xPin = A8;
+const int yPin = A9;
+const int swPin = A19;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(xPin, INPUT);
+  pinMode(yPin, INPUT);
+  pinMode(swPin, INPUT_PULLUP);
+}
+
+void loop() {
+  int rawX = analogRead(xPin);
+  int rawY = analogRead(yPin);
+  int btnState = digitalRead(swPin);
+
+  Serial.print("X: ");
+  Serial.print(rawX);
+  Serial.print("  |  Y: ");
+  Serial.print(rawY);
+  Serial.print("  |  SW: ");
+  Serial.println(btnState == LOW ? "PRESSED" : "RELEASED");
+
+  delay(200);
+}
