@@ -21,7 +21,6 @@ int DRIVE_PWM = 200;          // driving speed (0-255)
 // Compass settings
 const byte CMPS14_ADDRESS = 0x60;   // I2C address of the compass
 const byte REG_HEADING_8  = 0x01;   // register with the 8-bit heading (0-255)
-int compassOffset = 0;              // [NEW] Initial compass reading recorded at boot
 
 // Turning settings
 const int offset = 4;               // allowed heading error: +/- 4 degrees
@@ -29,24 +28,16 @@ const int TURN_PWM = 255;           // spin speed while turning
 const int LOOP_DELAY_MS = 30;       // pause between compass checks while turning
 const unsigned long TURN_TIMEOUT_MS = 10000; // maximum duration of one turn
 
-// [NEW] Joystick & Mode Switching settings (KY-023: VRX->A8, VRY->A9, SW->A10)
-const int xPin = A8;
-const int yPin = A9;
-const int swPin = A10;
-const float MAX_ACCEL = 255.0;
-const float STEERING_SENSITIVITY = 1.8;
-const int DEADZONE = 25;
-float currentLeftPWM = 0;
-float currentRightPWM = 0;
-int lastRawX = 512;
-int lastRawY = 512;
+// ================= [NEW] JOYSTICK, MODE & LCD VARIABLES =================
+const int xPin   = A8;              // Joystick VRX
+const int yPin   = A9;              // Joystick VRY
+const int btnPin = 19;              // Joystick built-in SW button
+const int DEADZONE = 35;            // Center deadzone so motors stop at rest
 
-bool isEspMode = false;             // [NEW] false = Joystick mode, true = ESP mode
-bool lastBtnState = HIGH;           // [NEW]
-String lastEspCmd = "None";         // [NEW]
-String lcdErrorMsg = "";            // [NEW]
-unsigned long lastMotorUpdate = 0;  // [NEW]
-unsigned long lastLcdUpdate = 0;    // [NEW]
+bool isEspMode = false;             // false = Joystick mode, true = ESP mode
+bool lastBtnState = HIGH;           // Previous button state for toggle detection
+unsigned long lastLcdUpdate = 0;    // Timer for non-blocking 200ms LCD updates
+// ========================================================================
 
 // Pulse counters, changed inside interrupts so they must be volatile
 volatile unsigned long encLeftCount  = 0;
@@ -70,10 +61,10 @@ void setup(){
   attachInterrupt(digitalPinToInterrupt(ENC_L_PIN), encLeftISR, RISING);
   attachInterrupt(digitalPinToInterrupt(ENC_R_PIN), encRightISR, RISING);
 
-  // [NEW] Joystick pins setup (INPUT_PULLUP required for KY-023 SW button)
+  // [NEW] Configure joystick analog pins and built-in button
   pinMode(xPin, INPUT);
   pinMode(yPin, INPUT);
-  pinMode(swPin, INPUT_PULLUP);
+  pinMode(btnPin, INPUT_PULLUP);
 
   // Optional boot message on the screen
   lcd.setCursor(0, 0);
@@ -81,22 +72,14 @@ void setup(){
 
   Serial.println("Write something to the serial monitor.");
   delay(1000);          // Allow serial communication to stabilize at boot
-
-  // [NEW] Record initial compass heading for offset calibration
-  int initHeading = readRawCompass();
-  if (initHeading != -1) {
-    compassOffset = initHeading;
-  } else {
-    lcdErrorMsg = "ERR: Compass I2C";
-  }
-  lcd.clear();
+  lcd.clear();          // [NEW] Clear boot text so 4-row telemetry starts cleanly
 }
 
 void loop(){
-  // [NEW] Check joystick button to toggle between Joystick and ESP mode
+  // [NEW] Switch between Joystick and ESP mode when button is pressed
   checkModeButton();
 
-  // [NEW] If in Joystick mode, run joystick control & ignore Serial commands
+  // [NEW] Run Joystick mode when isEspMode is false
   if (!isEspMode) {
     while (Serial.available() > 0) {
       Serial.read();
@@ -106,15 +89,8 @@ void loop(){
     return;
   }
 
-  // --- ORIGINAL ESP SERIAL COMMAND HANDLER (Unchanged logic) ---
   if (Serial.available() > 0){
     String message = Serial.readStringUntil('\n');
-    message.trim(); // [NEW] Clean trailing \r
-    if (message.length() == 0) return;
-
-    lastEspCmd = message; // [NEW] Save latest ESP command for LCD
-    lcdErrorMsg = "";     // [NEW] Clear previous error
-
     Serial.print("Message received, content: ");
     Serial.println(message);
 
@@ -141,6 +117,10 @@ void loop(){
       if (pos_colon > -1) {
         int value = message.substring(pos_colon + 1).toInt();
 
+        lcd.clear();                    // print the entire command on the LCD
+        lcd.setCursor(0, 0);
+        lcd.print(message);
+
         Serial.print("Driving cm: ");
         Serial.println(value);
         drive(value);                   // positive = forward, negative = backward
@@ -150,6 +130,10 @@ void loop(){
     else if (message.startsWith("TurnTo:")) {
       int value = message.substring(7).toInt();
 
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print(message);
+
       Serial.print("Turning to heading: ");
       Serial.println(value);
       turnToHeading(value);
@@ -157,6 +141,10 @@ void loop(){
     // Relative rotation: positive is clockwise, negative is counterclockwise.
     else if (message.startsWith("Turn:")) {
       int value = message.substring(5).toInt();
+
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print(message);
 
       Serial.print("Turning by degrees: ");
       Serial.println(value);
@@ -168,27 +156,26 @@ void loop(){
       
       if (value >= 0 && value <= 255) {
         DRIVE_PWM = (int)value;
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print(message);
         Serial.print("DRIVE_PWM set to: ");
         Serial.println(value);
-      } else {
-        lcdErrorMsg = "ERR: Speed 0-255"; // [NEW] Error handling on LCD
       }
     }
     
     else {
-      lcdErrorMsg = "ERR: Bad Command";   // [NEW] Error handling on LCD
       Serial.println("No recognized command found, try LCD:Hello, Move:10, Turn:90, TurnTo:0 or SetSpeed:150\n");
     }
   }
 
-  updateLCD(); // [NEW] Continuously refresh 20x4 LCD
+  updateLCD(); // [NEW] Keep LCD telemetry refreshed in ESP mode
 }
 
 // Drives the given number of cm using encoder pulses
 // positive value = forward, negative value = backward
 void drive(int cm) {
   if (DRIVE_PWM == 0) {
-    lcdErrorMsg = "ERR: Speed is 0"; // [NEW]
     return;
   }
   unsigned long targetPulses = (unsigned long)(abs(cm) * PULSES_PER_CM);
@@ -213,7 +200,7 @@ void drive(int cm) {
     unsigned long pulses = (encLeftCount + encRightCount) / 2;
     interrupts();
     if (pulses >= targetPulses) break;
-    updateLCD(); // [NEW] Keep LCD pulse/distance live during movement
+    updateLCD(); // [NEW] Keep LCD pulses & distances live while driving
   }
 
   analogWrite(Motor_L_pwm_pin, 0);   // stop the motors
@@ -232,7 +219,6 @@ void turnByDegrees(int degrees) {
 
   int previous = readCompass();
   if (previous == -1) {
-    lcdErrorMsg = "ERR: Compass Fail"; // [NEW]
     Serial.println("Compass read failed.");
     return;
   }
@@ -244,7 +230,6 @@ void turnByDegrees(int degrees) {
   while (rotated < requestedRotation - offset) {
     if (millis() - start >= TURN_TIMEOUT_MS) {
       stopMotors();
-      lcdErrorMsg = "ERR: Turn Timeout"; // [NEW]
       Serial.println("Relative turn timed out.");
       return;
     }
@@ -259,14 +244,13 @@ void turnByDegrees(int degrees) {
     int current = readCompass();
     if (current == -1) {
       stopMotors();
-      lcdErrorMsg = "ERR: Compass Fail"; // [NEW]
       Serial.println("Compass read failed.");
       return;
     }
 
     rotated += direction * angleDiff(current, previous);
     previous = current;
-    updateLCD(); // [NEW] Keep LCD compass live during turn
+    updateLCD(); // [NEW] Keep LCD compass live while turning
   }
   stopMotors();
 }
@@ -282,16 +266,12 @@ void turnToHeading(int target) {
   while (true) {
     if (millis() - start >= TURN_TIMEOUT_MS) {
       stopMotors();
-      lcdErrorMsg = "ERR: Turn Timeout"; // [NEW]
       Serial.println("Heading turn timed out.");
       return;
     }
 
     int current = readCompass();
-    if (current == -1) {
-      lcdErrorMsg = "ERR: Compass Fail"; // [NEW]
-      break;                             // compass error: stop for safety
-    }
+    if (current == -1) break;                       // compass error: stop for safety
 
     // CHANGED: shortest way to the target instead of comparing the raw numbers
     int diff = angleDiff(target, current);          // positive = target is to the right
@@ -306,13 +286,14 @@ void turnToHeading(int target) {
       turnLeft();
     }
     delay(LOOP_DELAY_MS);
-    updateLCD(); // [NEW] Keep LCD compass live during turn
+    updateLCD(); // [NEW] Keep LCD compass live while turning
   }
   stopMotors();
 }
 
 // NEW: shortest way from the current heading to the target, from -180 to +180
 // positive = target is to the right (clockwise), negative = target is to the left
+
 int angleDiff(int target, int current) {
   int diff = (target - current) % 360;
   if (diff > 180)  diff -= 360;
@@ -320,8 +301,8 @@ int angleDiff(int target, int current) {
   return diff;
 }
 
-// [NEW] Raw compass read helper (0-359), or -1 on error
-int readRawCompass() {
+// Reads the compass, returns the heading in degrees (0-359), or -1 on error
+int readCompass() {
   Wire.beginTransmission((int)CMPS14_ADDRESS);
   Wire.write(REG_HEADING_8);
   if (Wire.endTransmission(false) != 0) {
@@ -334,13 +315,6 @@ int readRawCompass() {
     return (int)(heading8 * 360.0 / 256.0);         // 256 steps = 360 degrees
   }
   return -1;                                        // read failure
-}
-
-// Reads the compass with initial offset applied (0-359), or -1 on error
-int readCompass() {
-  int raw = readRawCompass();
-  if (raw == -1) return -1;
-  return (raw - compassOffset + 360) % 360;         // [NEW] Apply startup offset
 }
 
 // Spin right on the spot: left wheel forward, right wheel backward
@@ -363,71 +337,59 @@ void turnLeft() {
 void stopMotors() {
   analogWrite(Motor_L_pwm_pin, 0);
   analogWrite(Motor_R_pwm_pin, 0);
-  currentLeftPWM = 0;  // [NEW]
-  currentRightPWM = 0; // [NEW]
 }
 
-// =========================================================
-// [NEW] ADDED FUNCTIONS FOR MODE SWITCH, JOYSTICK & 20x4 LCD
-// =========================================================
+// ========================================================================
+// [NEW] ADDED FUNCTIONS FOR MODE SWITCH, JOYSTICK & LCD TELEMETRY
+// ========================================================================
+
+// [NEW] Toggles between Joystick mode and ESP mode using joystick button
 void checkModeButton() {
-  bool currentBtn = digitalRead(swPin);
+  bool currentBtn = digitalRead(btnPin);
   if (lastBtnState == HIGH && currentBtn == LOW) {
     isEspMode = !isEspMode;
     stopMotors();
-    lcdErrorMsg = "";
     delay(200); // Debounce
   }
   lastBtnState = currentBtn;
 }
 
+// [NEW] Drives the car proportionally based on joystick position (A8, A9)
 void runJoystick() {
-  unsigned long currentMillis = millis();
-  if (currentMillis - lastMotorUpdate < 5) return; // 200Hz loop
-  lastMotorUpdate = currentMillis;
-
-  lastRawX = analogRead(xPin);
-  lastRawY = 1023 - analogRead(yPin);
-
-  int rawX = lastRawX;
-  int rawY = lastRawY;
+  int rawX = analogRead(xPin);
+  int rawY = 1023 - analogRead(yPin);
 
   if (abs(rawX - 512) < DEADZONE) rawX = 512;
   if (abs(rawY - 512) < DEADZONE) rawY = 512;
 
   int throttle = map(rawY, 0, 1023, -255, 255);
-  int steering = map(rawX, 0, 1023, -255, 255) * STEERING_SENSITIVITY;
+  int steering = map(rawX, 0, 1023, -255, 255);
 
-  int targetLeft  = constrain(throttle + steering, -255, 255);
-  int targetRight = constrain(throttle - steering, -255, 255);
+  int leftSpeed  = constrain(throttle + steering, -255, 255);
+  int rightSpeed = constrain(throttle - steering, -255, 255);
 
-  if (targetLeft > currentLeftPWM)       currentLeftPWM = min((float)targetLeft, currentLeftPWM + MAX_ACCEL);
-  else if (targetLeft < currentLeftPWM)  currentLeftPWM = max((float)targetLeft, currentLeftPWM - MAX_ACCEL);
-
-  if (targetRight > currentRightPWM)      currentRightPWM = min((float)targetRight, currentRightPWM + MAX_ACCEL);
-  else if (targetRight < currentRightPWM) currentRightPWM = max((float)targetRight, currentRightPWM - MAX_ACCEL);
-
-  if (currentLeftPWM > 0) {
+  if (leftSpeed > 0) {
     digitalWrite(Motor_L_dir_pin, Motor_forward);
-    analogWrite(Motor_L_pwm_pin, (int)currentLeftPWM);
-  } else if (currentLeftPWM < 0) {
+    analogWrite(Motor_L_pwm_pin, leftSpeed);
+  } else if (leftSpeed < 0) {
     digitalWrite(Motor_L_dir_pin, Motor_return);
-    analogWrite(Motor_L_pwm_pin, (int)(-currentLeftPWM));
+    analogWrite(Motor_L_pwm_pin, -leftSpeed);
   } else {
     analogWrite(Motor_L_pwm_pin, 0);
   }
 
-  if (currentRightPWM > 0) {
+  if (rightSpeed > 0) {
     digitalWrite(Motor_R_dir_pin, Motor_forward);
-    analogWrite(Motor_R_pwm_pin, (int)currentRightPWM);
-  } else if (currentRightPWM < 0) {
+    analogWrite(Motor_R_pwm_pin, rightSpeed);
+  } else if (rightSpeed < 0) {
     digitalWrite(Motor_R_dir_pin, Motor_return);
-    analogWrite(Motor_R_pwm_pin, (int)(-currentRightPWM));
+    analogWrite(Motor_R_pwm_pin, -rightSpeed);
   } else {
     analogWrite(Motor_R_pwm_pin, 0);
   }
 }
 
+// [NEW] Converts compass degree (0-359) into cardinal direction
 String getCardinalDirection(int deg) {
   if (deg >= 338 || deg < 23) return "N ";
   if (deg < 68)               return "NE";
@@ -439,6 +401,7 @@ String getCardinalDirection(int deg) {
   return "NW";
 }
 
+// [NEW] Prints Mode, Compass (deg + dir), Pulses & Distances onto LCD (both modes)
 void updateLCD() {
   if (millis() - lastLcdUpdate < 200) return;
   lastLcdUpdate = millis();
@@ -452,7 +415,7 @@ void updateLCD() {
   float dL = pL / PULSES_PER_CM;
   float dR = pR / PULSES_PER_CM;
 
-  // Row 0: Mode + Compass Degree & Direction (Both modes)
+  // Row 0: Current mode + Compass degree & direction
   lcd.setCursor(0, 0);
   lcd.print(isEspMode ? "Mode:ESP " : "Mode:JOY ");
   if (deg >= 0) {
@@ -465,30 +428,15 @@ void updateLCD() {
     lcd.print("ERR       ");
   }
 
-  // Row 1: Pulse counts for both wheels (Both modes)
+  // Row 1: Pulse counts for both wheels
   lcd.setCursor(0, 1);
   lcd.print("P L:"); lcd.print(pL);
   lcd.print(" R:"); lcd.print(pR);
   lcd.print("      ");
 
-  // Row 2: Distances (cm) for both wheels (Both modes)
+  // Row 2: Distances travelled in cm for both wheels
   lcd.setCursor(0, 2);
   lcd.print("D L:"); lcd.print(dL, 1);
   lcd.print(" R:"); lcd.print(dR, 1);
   lcd.print("cm   ");
-
-  // Row 3: Error OR Joystick X/Y (Joystick mode) OR Latest ESP Command (ESP mode)
-  lcd.setCursor(0, 3);
-  if (lcdErrorMsg.length() > 0) {
-    lcd.print(lcdErrorMsg);
-    lcd.print("      ");
-  } else if (isEspMode) {
-    lcd.print("Cmd:");
-    lcd.print(lastEspCmd);
-    lcd.print("        ");
-  } else {
-    lcd.print("X:"); lcd.print(lastRawX);
-    lcd.print(" Y:"); lcd.print(lastRawY);
-    lcd.print("      ");
-  }
 }
