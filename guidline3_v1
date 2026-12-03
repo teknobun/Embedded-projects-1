@@ -362,11 +362,13 @@ void runJoystick() {
   if (abs(rawX - 512) < DEADZONE) rawX = 512;
   if (abs(rawY - 512) < DEADZONE) rawY = 512;
 
-  int throttle = map(rawY, 0, 1023, -255, 255);
-  int steering = map(rawX, 0, 1023, -255, 255);
+  const int JOYSTICK_MAX_PWM = 150; // Limiting the max PWM to make the car easier to control and to stop the motors from screeching in pain 
 
-  int leftSpeed  = constrain(throttle + steering, -255, 255);
-  int rightSpeed = constrain(throttle - steering, -255, 255);
+  int throttle = map(rawY, 0, 1023, -JOYSTICK_MAX_PWM, JOYSTICK_MAX_PWM);
+  int steering = map(rawX, 0, 1023, -JOYSTICK_MAX_PWM, JOYSTICK_MAX_PWM);
+
+  int leftSpeed  = constrain(throttle + steering, -JOYSTICK_MAX_PWM, JOYSTICK_MAX_PWM);
+  int rightSpeed = constrain(throttle - steering, -JOYSTICK_MAX_PWM, JOYSTICK_MAX_PWM);
 
   if (leftSpeed > 0) {
     digitalWrite(Motor_L_dir_pin, Motor_forward);
