@@ -36,8 +36,8 @@ const unsigned long TURN_TIMEOUT_MS = 10000; // maximum duration of one turn
 
 // Stuck-turn recovery settings
 const unsigned long STALL_WINDOW_MS = 1500;  // ERROR handling: time with too little heading change before acting
-const unsigned long REVERSE_PULSE_MS = 200;  // ERROR handling: short reverse nudge to free a stuck car
-const int MIN_PROGRESS_DEG = 5;              // ERROR handling: minimum degrees moved to count as progress
+const unsigned long REVERSE_PULSE_MS = 2000;  // ERROR handling: short reverse nudge to free a stuck car
+const int MIN_PROGRESS_DEG = 15;              // ERROR handling: minimum degrees moved to count as progress
 const int MAX_RECOVERY_ATTEMPTS = 2;         // ERROR handling: max recovery steps before giving up
 
 // ================= JOYSTICK, MODE & LCD VARIABLES =================
