@@ -179,9 +179,9 @@ void loop(){
 }
 
 // ERROR handling: short helper to apply turn motor power cleanly
-void setTurnMotors(bool turnRightDir, int pwm) { // ERROR handling
-  int clampedPwm = constrain(pwm, 0, 150); // ERROR handling
-  if (turnRightDir) { // ERROR handling
+void setTurnMotors(bool turnRightDir, int pwm) { // ERROR handling. True to right, false to left
+  int clampedPwm = constrain(pwm, 0, 150); // ERROR handling. Constrain keeps pwm within a safe range
+  if (turnRightDir) { // ERROR handling. Condition that sets direction pins so that the two sides spin in opp directions to pivot
     digitalWrite(Motor_L_dir_pin, Motor_forward); // ERROR handling
     digitalWrite(Motor_R_dir_pin, Motor_return); // ERROR handling
   } else { // ERROR handling
@@ -200,15 +200,15 @@ bool handleStuckTurn(bool intendedRight, int &activePwm, int &recoveryAttempts, 
     return true; // ERROR handling
   } // ERROR handling
 
-  if (millis() - checkpointTime < STALL_WINDOW_MS) { // ERROR handling
-    return true; // ERROR handling
+  if (millis() - checkpointTime < STALL_WINDOW_MS) { // ERROR handling (stall window 1500ms)
+    return true; // ERROR handling 
   } // ERROR handling
 
-  recoveryAttempts++; // ERROR handling
+  recoveryAttempts++; // ERROR handling --> adding 1 and printing to serial
   Serial.print("Turn stuck, attempt "); // ERROR handling
   Serial.println(recoveryAttempts); // ERROR handling
 
-  if (recoveryAttempts == 1) { // ERROR handling
+  if (recoveryAttempts == 1) { // ERROR handling. 
     // Step 1: Try harder with slightly higher PWM in the same direction
     activePwm = min(150, TURN_PWM + 30); // ERROR handling
     setTurnMotors(intendedRight, activePwm); // ERROR handling
@@ -228,13 +228,13 @@ bool handleStuckTurn(bool intendedRight, int &activePwm, int &recoveryAttempts, 
   } // ERROR handling
 
   // Step 3: Stop trying after max recovery attempts
-  stopMotors(); // ERROR handling
+  stopMotors(); // ERROR handling. First it stops the motors
   Serial.println("Stuck turn aborted after recovery attempts."); // ERROR handling
   lcd.clear(); // ERROR handling
   lcd.setCursor(0, 0); // ERROR handling
   lcd.print("Turn Error: Stuck"); // ERROR handling
   return false; // ERROR handling
-} // ERROR handling
+} // ERROR handling. If still can't turn by trying harder and doing a small wiggle, it'll print out
 
 // Drives the given number of cm using the calibrated distance of each wheel.
 // Positive value = forward, negative value = backward.
