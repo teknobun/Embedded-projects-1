@@ -30,7 +30,7 @@ int headingOffset = -1;             // Raw bearing when the car is pointed north
 
 // Turning settings
 const int offset = 4;               // allowed heading error: +/- 4 degrees
-const int TURN_PWM = 120;           // spin speed while turning, changed to 235 from 255 so trying harder actually does something.
+const int TURN_PWM = 120;           // spin speed while turning, limited to 120 and +30 left for trying harder
 const int LOOP_DELAY_MS = 30;       // pause between compass checks while turning
 const unsigned long TURN_TIMEOUT_MS = 10000; // maximum duration of one turn
 
