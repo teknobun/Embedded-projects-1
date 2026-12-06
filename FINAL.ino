@@ -19,7 +19,7 @@ const float PULSES_PER_CM_R = 13.24;
 const float PULSES_PER_CM_L = 13.24;
 
 // Motor power settings
-int DRIVE_PWM = 83;          // driving speed (0-255)
+int DRIVE_PWM = 83;          // driving speed (0-150)
 const float leftPwmFactor  = 0.95; // Multiply Left Motor power (e.g., 0.92 = 92% power)
 const float rightPwmFactor = 1.00; // Multiply Right Motor power (e.g., 1.00 = 100% power)
 
