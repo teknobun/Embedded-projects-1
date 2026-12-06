@@ -310,8 +310,6 @@ void turnByDegrees(int degrees) {
     Serial.println("Compass read failed."); // ERROR handling
     return;
   }
-
-  int finalCorrection = readCorrectedHeading () + degrees;
   
   const int direction = (degrees > 0) ? 1 : -1;
   const bool turnRightDir = (direction > 0); // ERROR handling
@@ -354,7 +352,6 @@ void turnByDegrees(int degrees) {
     updateLCD();
   }
   stopMotors();
-  delay(500);
 }
   
 // Turns to a heading measured clockwise from the direction captured at startup.
