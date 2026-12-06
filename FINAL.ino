@@ -285,14 +285,6 @@ void drive(int cm) {
   if (!reachedTarget) {
     Serial.println("Move timed out.");
   }
-  Serial.print(F("Move cutoff L/R cm: "));
-  Serial.print(leftPulses / PULSES_PER_CM_L, 2);
-  Serial.print('/');
-  Serial.print(rightPulses / PULSES_PER_CM_R, 2);
-  Serial.print(F(" | L/R pulses: "));
-  Serial.print(leftPulses);
-  Serial.print('/');
-  Serial.println(rightPulses);
 }
 
 // Turns through a signed angle, including full revolutions.
