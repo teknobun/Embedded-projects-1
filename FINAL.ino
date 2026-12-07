@@ -32,10 +32,10 @@ int headingOffset = -1;             // Raw bearing when the car is pointed north
 const int offset = 4;               // allowed heading error: +/- 4 degrees
 const int TURN_PWM = 120;           // spin speed while turning, limited to 120 and +30 left for trying harder
 const int LOOP_DELAY_MS = 30;       // pause between compass checks while turning
-const unsigned long TURN_TIMEOUT_MS = 10000; // maximum duration of one turn
+const unsigned long TURN_TIMEOUT_MS = 20000; // maximum duration of one turn
 
 // Stuck-turn recovery settings
-const unsigned long STALL_WINDOW_MS = 1500;  // ERROR handling: time with too little heading change before acting
+const unsigned long STALL_WINDOW_MS = 5000;  // ERROR handling: time with too little heading change before acting
 const unsigned long REVERSE_PULSE_MS = 2000;  // ERROR handling: short reverse nudge to free a stuck car
 const int MIN_PROGRESS_DEG = 15;              // ERROR handling: minimum degrees moved to count as progress
 const int MAX_RECOVERY_ATTEMPTS = 2;         // ERROR handling: max recovery steps before giving up
